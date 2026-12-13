@@ -90,6 +90,15 @@ The JSON routes of the "next reviews" buttons stay, in the language of the visit
 - ```/guaranteed_opinion/site_reviews/offset/{offset}/limit/{limit}```
 - ```/guaranteed_opinion/product_reviews/{id}/offset/{offset}/limit/{limit}```
 
+## Shared cache
+
+On Thelia 3.3 and later, a page that reads the reviews through `resources()` may still be shared by the cache of
+the core (`shared_cache_mode`): the four `/api/front/guaranteed_opinion/*` resources are declared to it. The store
+reviews and rating carry the key `guaranteed_opinion_site_reviews`, the product reviews and ratings the key
+`guaranteed_opinion_product_reviews`. A review written, a setting of the module saved, and the end of
+`module:GuaranteedOpinion:GetSiteReview` or `module:GuaranteedOpinion:GetProductReview` purge them. On an older
+core, nothing is declared and the module works as before.
+
 ## Tests
 
 From the root of a Thelia 3 project where the module is installed, against a disposable database whose name ends
