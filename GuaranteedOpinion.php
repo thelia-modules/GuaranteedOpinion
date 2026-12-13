@@ -20,6 +20,7 @@ use Symfony\Component\Finder\Finder;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Thelia\Core\Install\Database;
+use Thelia\Core\SharedCache\SharedCacheContributorInterface;
 use Thelia\Log\Tlog;
 use Thelia\Module\BaseModule;
 
@@ -60,9 +61,17 @@ class GuaranteedOpinion extends BaseModule
                 __DIR__.'/Model/*',
                 __DIR__.'/Tests/*',
                 __DIR__.'/templates/*',
+                __DIR__.'/SharedCache/*',
             ])
             ->autowire(true)
             ->autoconfigure(true);
+
+        // The shared cache of the pages exists from Thelia 3.3 on: the module works without it.
+        if (interface_exists(SharedCacheContributorInterface::class)) {
+            $servicesConfigurator->load(self::getModuleCode().'\\SharedCache\\', __DIR__.'/SharedCache')
+                ->autowire(true)
+                ->autoconfigure(true);
+        }
 
         $servicesConfigurator->set(self::HTTP_CLIENT_SERVICE, HttpClientInterface::class)
             ->factory([HttpClient::class, 'create']);
