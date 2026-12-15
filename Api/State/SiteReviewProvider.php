@@ -54,6 +54,8 @@ final readonly class SiteReviewProvider implements ProviderInterface
                 reviewDate: $review->getReviewDate(),
                 reply: $review->getReply(),
                 replyDate: $review->getReplyDate(),
+                language: $review->getLanguage(),
+                translated: $review->getTranslated(),
             );
         }
 

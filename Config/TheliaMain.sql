@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS `guaranteed_opinion_product_review`
     `order_date` DATETIME,
     `reply` VARBINARY(10000),
     `reply_date` DATETIME,
+    `language` VARCHAR(10),
+    `translated` TINYINT(1),
     PRIMARY KEY (`product_review_id`,`locale`),
     INDEX `idx_guaranteed_opinion_product_review_product_locale` (`product_id`, `locale`, `review_date`)
 ) ENGINE=InnoDB;
@@ -51,6 +53,8 @@ CREATE TABLE IF NOT EXISTS `guaranteed_opinion_site_review`
     `order_date` DATETIME,
     `reply` VARBINARY(10000),
     `reply_date` DATETIME,
+    `language` VARCHAR(10),
+    `translated` TINYINT(1),
     PRIMARY KEY (`site_review_id`,`locale`),
     INDEX `idx_guaranteed_opinion_site_review_locale_date` (`locale`, `review_date`)
 ) ENGINE=InnoDB;

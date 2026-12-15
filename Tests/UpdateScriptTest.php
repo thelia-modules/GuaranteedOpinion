@@ -25,11 +25,12 @@ use Thelia\Core\Install\Database;
  */
 final class UpdateScriptTest extends TestCase
 {
-    private const SCRIPT = __DIR__.'/../Config/update/2.1.0.sql';
+    /** The update scripts Thelia runs, in order, from a 2.0.0 or 1.1.x module. */
+    private const SCRIPTS = [__DIR__.'/../Config/update/2.1.0.sql', __DIR__.'/../Config/update/2.3.0.sql'];
     private const INSTALL_SCRIPT = __DIR__.'/../Config/TheliaMain.sql';
 
-    private const PRODUCT_REVIEW_COLUMNS = ['product_review_id', 'locale', 'name', 'rate', 'review', 'review_date', 'product_id', 'order_date', 'reply', 'reply_date'];
-    private const SITE_REVIEW_COLUMNS = ['site_review_id', 'locale', 'name', 'rate', 'review', 'review_date', 'order_date', 'reply', 'reply_date'];
+    private const PRODUCT_REVIEW_COLUMNS = ['product_review_id', 'locale', 'name', 'rate', 'review', 'review_date', 'product_id', 'order_date', 'reply', 'reply_date', 'language', 'translated'];
+    private const SITE_REVIEW_COLUMNS = ['site_review_id', 'locale', 'name', 'rate', 'review', 'review_date', 'order_date', 'reply', 'reply_date', 'language', 'translated'];
 
     private const COMMON_TABLES = <<<'SQL'
         CREATE TABLE `lang` (`id` INT PRIMARY KEY, `locale` VARCHAR(45), `by_default` TINYINT);
@@ -206,9 +207,39 @@ final class UpdateScriptTest extends TestCase
         self::assertSame(['PRIMARY' => 'product_review_id,locale', 'idx_guaranteed_opinion_product_review_product_locale' => 'product_id,locale,review_date'], $this->indexes('guaranteed_opinion_product_review'));
     }
 
+    /**
+     * 2.2.0 to 2.3.0: the language of the text and the translation flag added to both review tables, every row kept
+     * (no value until the next import), and the script may run again.
+     */
+    public function testThe230ScriptAddsTheLanguageAndTheTranslationFlagToA220Schema(): void
+    {
+        $this->pdo->exec(self::THELIA_TABLES);
+        $this->pdo->exec(<<<'SQL'
+            CREATE TABLE `guaranteed_opinion_product_rating` (`product_id` INTEGER NOT NULL, `locale` VARCHAR(5) NOT NULL, `total` INTEGER, `average` VARCHAR(255), PRIMARY KEY (`product_id`, `locale`));
+            CREATE TABLE IF NOT EXISTS `guaranteed_opinion_product_review` (`product_review_id` VARCHAR(55) NOT NULL, `locale` VARCHAR(5) NOT NULL, `name` VARCHAR(255),
+                `rate` DECIMAL(2,1) DEFAULT 0, `review` VARBINARY(10000), `review_date` DATETIME, `product_id` INTEGER, `order_date` DATETIME,
+                `reply` VARBINARY(10000), `reply_date` DATETIME, PRIMARY KEY (`product_review_id`, `locale`));
+            CREATE TABLE IF NOT EXISTS `guaranteed_opinion_site_review` (`site_review_id` INTEGER NOT NULL, `locale` VARCHAR(5) NOT NULL, `name` VARCHAR(255),
+                `rate` DECIMAL(2,1) DEFAULT 0, `review` VARBINARY(10000), `review_date` DATETIME, `order_date` DATETIME,
+                `reply` VARBINARY(10000), `reply_date` DATETIME, PRIMARY KEY (`site_review_id`, `locale`));
+            INSERT INTO `guaranteed_opinion_product_review` (`product_review_id`, `locale`, `name`) VALUES ('b1', 'fr_FR', 'Eva');
+            INSERT INTO `guaranteed_opinion_site_review` (`site_review_id`, `locale`, `name`) VALUES (600, 'de_DE', 'Udo');
+            SQL);
+
+        (new Database($this->pdo))->insertSql(null, [__DIR__.'/../Config/update/2.3.0.sql']);
+        $afterUpdate = $this->snapshot();
+        (new Database($this->pdo))->insertSql(null, [__DIR__.'/../Config/update/2.3.0.sql']);
+
+        self::assertSame($afterUpdate, $this->snapshot(), 'nothing left to change on a second run');
+        self::assertSame(self::PRODUCT_REVIEW_COLUMNS, $this->columns('guaranteed_opinion_product_review'));
+        self::assertSame(self::SITE_REVIEW_COLUMNS, $this->columns('guaranteed_opinion_site_review'));
+        self::assertSame([['b1', null, null]], $this->pdo->query('SELECT `product_review_id`, `language`, `translated` FROM `guaranteed_opinion_product_review`')->fetchAll(\PDO::FETCH_NUM));
+        self::assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM `guaranteed_opinion_site_review`')->fetchColumn());
+    }
+
     private function runScript(): void
     {
-        (new Database($this->pdo))->insertSql(null, [self::SCRIPT]);
+        (new Database($this->pdo))->insertSql(null, self::SCRIPTS);
     }
 
     private function runInstallScript(): void

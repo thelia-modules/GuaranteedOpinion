@@ -63,6 +63,8 @@ final readonly class ProductReviewProvider implements ProviderInterface
                 reviewDate: $review->getReviewDate(),
                 reply: $review->getReply(),
                 replyDate: $review->getReplyDate(),
+                language: $review->getLanguage(),
+                translated: $review->getTranslated(),
             );
         }
 

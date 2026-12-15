@@ -67,6 +67,12 @@ final class GuaranteedOpinionProductReview
         public ?string $reply,
         #[Groups([self::GROUP_FRONT_READ])]
         public ?\DateTimeInterface $replyDate,
+        /** The language of the text (e.g. "fr"), which may differ from the locale of the account it was read from. */
+        #[Groups([self::GROUP_FRONT_READ])]
+        public ?string $language = null,
+        /** True when Guaranteed Reviews translated the text, null when unknown (not imported again since 2.3.0). */
+        #[Groups([self::GROUP_FRONT_READ])]
+        public ?bool $translated = null,
     ) {
     }
 }

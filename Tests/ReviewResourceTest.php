@@ -65,7 +65,7 @@ final class ReviewResourceTest extends IntegrationTestCase
 
         self::assertSame(['102', '103'], array_column($members, 'id'));
         self::assertSame(['de_DE'], array_values(array_unique(array_column($members, 'locale'))));
-        $publicFields = ['id', 'productId', 'locale', 'rate', 'name', 'message', 'reviewDate', 'reply', 'replyDate'];
+        $publicFields = ['id', 'productId', 'locale', 'rate', 'name', 'message', 'reviewDate', 'reply', 'replyDate', 'language', 'translated'];
         foreach ($members as $member) {
             self::assertSame([], array_values(array_diff(
                 array_filter(array_keys($member), static fn (string $key): bool => !str_starts_with($key, '@')),
@@ -81,6 +81,26 @@ final class ReviewResourceTest extends IntegrationTestCase
 
         $french = $this->members($this->get('/api/front/guaranteed_opinion/product_reviews?productId='.$productId.'&locale=fr_FR'));
         self::assertSame(['Très bien'], array_column($french, 'message'));
+    }
+
+    public function testAReviewGivesTheLanguageOfItsTextAndWhetherItWasTranslated(): void
+    {
+        $productId = $this->productId();
+        $this->productReview('111', 'fr_FR', $productId, '2026-01-01', 'Sehr gut', language: 'de', translated: false);
+        $this->productReview('112', 'fr_FR', $productId, '2026-01-02', 'Très bien', language: 'fr', translated: true);
+        $this->productReview('113', 'fr_FR', $productId, '2026-01-03', 'Parfait');
+        $this->siteReview(9011, 'fr_FR', '2026-01-01', 'Zuverlässig', language: 'de', translated: false);
+
+        $members = $this->members($this->get('/api/front/guaranteed_opinion/product_reviews?productId='.$productId.'&locale=fr_FR'));
+        $byId = array_column($members, null, 'id');
+
+        self::assertSame(['de', false], [$byId['111']['language'], $byId['111']['translated']]);
+        self::assertSame(['fr', true], [$byId['112']['language'], $byId['112']['translated']]);
+        self::assertNull($byId['113']['language'] ?? null, 'imported before 2.3.0: unknown');
+        self::assertNull($byId['113']['translated'] ?? null);
+
+        $site = array_column($this->members($this->get('/api/front/guaranteed_opinion/site_reviews?locale=fr_FR')), null, 'id');
+        self::assertSame(['de', false], [$site[9011]['language'], $site[9011]['translated']]);
     }
 
     public function testProductReviewsRefuseAMissingProduct(): void
@@ -232,9 +252,11 @@ final class ReviewResourceTest extends IntegrationTestCase
         return (int) $fixtures->product($fixtures->category(), $fixtures->taxRule(), $fixtures->currency())->getId();
     }
 
-    private function productReview(string $id, string $locale, int $productId, string $date, string $message, ?string $reply = null): void
+    private function productReview(string $id, string $locale, int $productId, string $date, string $message, ?string $reply = null, ?string $language = null, ?bool $translated = null): void
     {
         (new GuaranteedOpinionProductReview())
+            ->setLanguage($language)
+            ->setTranslated($translated)
             ->setReply($reply)
             ->setReplyDate(null === $reply ? null : $date)
             ->setProductReviewId($id)
@@ -248,9 +270,11 @@ final class ReviewResourceTest extends IntegrationTestCase
             ->save();
     }
 
-    private function siteReview(int $id, string $locale, string $date, string $message): void
+    private function siteReview(int $id, string $locale, string $date, string $message, ?string $language = null, ?bool $translated = null): void
     {
         (new GuaranteedOpinionSiteReview())
+            ->setLanguage($language)
+            ->setTranslated($translated)
             ->setSiteReviewId($id)
             ->setLocale($locale)
             ->setName('Client '.$id)
