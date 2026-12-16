@@ -24,7 +24,14 @@ its text. 2.3.0 keeps what the API says about the text:
 - on every import, the text of a review already stored follows the API with its language and flag: a review first
   returned untranslated gets its translation at the next import (before, the text was never updated);
 - the product and store review resources return `language` and `translated`;
-- `Config/update/2.3.0.sql` adds the two columns, and may run again.
+- `Config/update/2.3.0.sql` adds the two columns, and may run again;
+- new setting "Same reviews in every language" (configuration page, off by default): every language shows every
+  review once, the row of its own account when there is one (the text in its language), else the original text (a
+  row not translated), else the row of the first locale in alphabetical order. Every language then shows the same
+  reviews and as many, store reviews included. The rating of a product is then the one of the account that counts
+  the most reviews (the language asked for on a tie), never a sum, which would count a translated review twice; the
+  store rating likewise, the reviews page and the widgets staying those of the language. The resources, the "next
+  reviews" routes and the loops follow the setting.
 
 ## Changes in 2.1.0
 
@@ -83,7 +90,8 @@ php bin/console module:GuaranteedOpinion:SendOrder --locale fr_FR
 
 ## API
 
-Read-only, public, in the language given by `locale` (by default the language of the visitor). Public fields only:
+Read-only, public, in the language given by `locale` (by default the language of the visitor), or of every language
+with the "Same reviews in every language" setting (above). Public fields only:
 rate, display name, dates, text and reply, the language of the text (`language`) and whether it was translated
 (`translated`), never the order nor the e-mail of the customer.
 

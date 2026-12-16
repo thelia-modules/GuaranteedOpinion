@@ -43,6 +43,9 @@ class GuaranteedOpinion extends BaseModule
     public const SITE_REVIEW_WIDGET_CONFIG_KEY = 'guaranteedopinion.site_review_widget';
     public const SITE_REVIEW_WIDGET_IFRAME_CONFIG_KEY = 'guaranteedopinion.site_review_widget_iframe';
 
+    /** "1": every language shows the same reviews and the rating of the account with the most reviews (ReviewLanguages). */
+    public const SHARED_REVIEWS_CONFIG_KEY = 'guaranteedopinion.shared_reviews';
+
     /** Public page listing every review, by language, when none is configured. */
     public const MAPPING_DEFAULT_URL = [
         'fr_FR' => 'https://www.societe-des-avis-garantis.fr/',

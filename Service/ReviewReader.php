@@ -22,10 +22,13 @@ use GuaranteedOpinion\Model\GuaranteedOpinionProductReviewQuery;
 use GuaranteedOpinion\Model\GuaranteedOpinionSiteReview;
 use GuaranteedOpinion\Model\GuaranteedOpinionSiteReviewQuery;
 use Propel\Runtime\ActiveQuery\Criteria;
+use Thelia\Model\ModuleConfigI18nQuery;
+use Thelia\Model\ModuleConfigQuery;
 
 /**
- * Reviews and ratings of one language, newest first. Every method runs a single query, whatever the number of
- * products asked for.
+ * Reviews and ratings shown in one language, newest first: those of its own account, or with the "same reviews in
+ * every language" setting those of every account (ReviewLanguages). Every method runs a single query, whatever the
+ * number of products asked for, except the store rating of the shared setting (two).
  */
 final readonly class ReviewReader
 {
@@ -37,9 +40,7 @@ final readonly class ReviewReader
     public function productReviews(int $productId, string $locale, int $offset, int $limit): array
     {
         return array_values(iterator_to_array(
-            GuaranteedOpinionProductReviewQuery::create()
-                ->filterByProductId($productId)
-                ->filterByLocale($locale)
+            ReviewLanguages::filterProductReviews(GuaranteedOpinionProductReviewQuery::create()->filterByProductId($productId), $locale)
                 ->orderByReviewDate(Criteria::DESC)
                 ->orderByProductReviewId(Criteria::DESC)
                 ->offset($offset)
@@ -50,14 +51,15 @@ final readonly class ReviewReader
 
     public function countProductReviews(int $productId, string $locale): int
     {
-        return GuaranteedOpinionProductReviewQuery::create()
-            ->filterByProductId($productId)
-            ->filterByLocale($locale)
+        return ReviewLanguages::filterProductReviews(GuaranteedOpinionProductReviewQuery::create()->filterByProductId($productId), $locale)
             ->count();
     }
 
     /**
      * @param list<int> $productIds
+     *
+     * With the shared setting, the rating of a product is the one of the account that counts the most reviews (the
+     * language asked for on a tie): never a sum, which would count a translated review twice
      *
      * @return array<int, GuaranteedOpinionProductRating> product id => rating, products without a rating left out
      */
@@ -73,10 +75,21 @@ final readonly class ReviewReader
             throw new \InvalidArgumentException(\sprintf('At most %d products at once', self::MAXIMUM_PRODUCTS));
         }
 
+        $query = GuaranteedOpinionProductRatingQuery::create()->filterByProductId($productIds, Criteria::IN);
+
+        if (!ReviewLanguages::shared()) {
+            $query->filterByLocale($locale);
+        }
+
         $ratings = [];
 
-        foreach (GuaranteedOpinionProductRatingQuery::create()->filterByProductId($productIds, Criteria::IN)->filterByLocale($locale)->find() as $rating) {
-            $ratings[(int) $rating->getProductId()] = $rating;
+        foreach ($query->orderByLocale()->find() as $rating) {
+            $productId = (int) $rating->getProductId();
+            $best = $ratings[$productId] ?? null;
+
+            if (null === $best || $rating->getTotal() > $best->getTotal() || ($rating->getTotal() === $best->getTotal() && $locale === $rating->getLocale())) {
+                $ratings[$productId] = $rating;
+            }
         }
 
         return $ratings;
@@ -88,8 +101,7 @@ final readonly class ReviewReader
     public function siteReviews(string $locale, int $offset, int $limit): array
     {
         return array_values(iterator_to_array(
-            GuaranteedOpinionSiteReviewQuery::create()
-                ->filterByLocale($locale)
+            ReviewLanguages::filterSiteReviews(GuaranteedOpinionSiteReviewQuery::create(), $locale)
                 ->orderByReviewDate(Criteria::DESC)
                 ->orderBySiteReviewId(Criteria::DESC)
                 ->offset($offset)
@@ -100,7 +112,7 @@ final readonly class ReviewReader
 
     public function countSiteReviews(string $locale): int
     {
-        return GuaranteedOpinionSiteReviewQuery::create()->filterByLocale($locale)->count();
+        return ReviewLanguages::filterSiteReviews(GuaranteedOpinionSiteReviewQuery::create(), $locale)->count();
     }
 
     /**
@@ -108,8 +120,9 @@ final readonly class ReviewReader
      */
     public function siteRating(string $locale): array
     {
-        $total = GuaranteedOpinion::getConfigValue(GuaranteedOpinion::SITE_RATING_TOTAL_CONFIG_KEY, null, $locale);
-        $average = GuaranteedOpinion::getConfigValue(GuaranteedOpinion::SITE_RATING_AVERAGE_CONFIG_KEY, null, $locale);
+        $ratingLocale = ReviewLanguages::shared() ? $this->siteRatingLocale($locale) : $locale;
+        $total = GuaranteedOpinion::getConfigValue(GuaranteedOpinion::SITE_RATING_TOTAL_CONFIG_KEY, null, $ratingLocale);
+        $average = GuaranteedOpinion::getConfigValue(GuaranteedOpinion::SITE_RATING_AVERAGE_CONFIG_KEY, null, $ratingLocale);
         $reviewsUrl = GuaranteedOpinion::getConfigValue(GuaranteedOpinion::SHOW_RATING_URL_CONFIG_KEY, null, $locale);
 
         return [
@@ -119,6 +132,33 @@ final readonly class ReviewReader
             'widget' => $this->widgetCode(GuaranteedOpinion::SITE_REVIEW_WIDGET_CONFIG_KEY),
             'widgetIframe' => $this->widgetCode(GuaranteedOpinion::SITE_REVIEW_WIDGET_IFRAME_CONFIG_KEY),
         ];
+    }
+
+    /**
+     * The language whose account counts the most store reviews, the language asked for on a tie. The reviews page
+     * and the widgets stay those of the language asked for.
+     */
+    private function siteRatingLocale(string $locale): string
+    {
+        $best = $locale;
+        $bestTotal = (int) GuaranteedOpinion::getConfigValue(GuaranteedOpinion::SITE_RATING_TOTAL_CONFIG_KEY, '0', $locale);
+        $config = ModuleConfigQuery::create()
+            ->filterByModuleId(GuaranteedOpinion::getModuleId())
+            ->filterByName(GuaranteedOpinion::SITE_RATING_TOTAL_CONFIG_KEY)
+            ->findOne();
+
+        if (null === $config) {
+            return $locale;
+        }
+
+        foreach (ModuleConfigI18nQuery::create()->filterById($config->getId())->orderByLocale()->find() as $value) {
+            if (is_numeric($value->getValue()) && (int) $value->getValue() > $bestTotal) {
+                $best = (string) $value->getLocale();
+                $bestTotal = (int) $value->getValue();
+            }
+        }
+
+        return $best;
     }
 
     /**

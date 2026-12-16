@@ -45,6 +45,8 @@ class GuaranteedOpinionConfigController extends BaseAdminController
 
             GuaranteedOpinion::setConfigValue(GuaranteedOpinion::STATUS_TO_EXPORT_CONFIG_KEY, implode(',', (array) $data['status_to_export']));
 
+            GuaranteedOpinion::setConfigValue(GuaranteedOpinion::SHARED_REVIEWS_CONFIG_KEY, empty($data['shared_reviews']) ? '0' : '1');
+
             GuaranteedOpinion::setConfigValue(GuaranteedOpinion::SITE_REVIEW_WIDGET_CONFIG_KEY, htmlspecialchars((string) $data['site_review_widget']));
             GuaranteedOpinion::setConfigValue(GuaranteedOpinion::SITE_REVIEW_WIDGET_IFRAME_CONFIG_KEY, htmlspecialchars((string) $data['site_review_widget_iframe']));
 

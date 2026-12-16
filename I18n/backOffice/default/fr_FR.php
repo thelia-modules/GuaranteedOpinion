@@ -10,4 +10,5 @@ return [
     'Import Guaranteed Opinion Site Review : ' => 'Import des avis garantis du site : ',
     'Send Guaranteed Opinion Order : ' => 'Envoi des commandes à Avis Garantis (API)',
     'Site reviews' => 'Avis du site',
+    'Languages' => 'Langues',
 ];
