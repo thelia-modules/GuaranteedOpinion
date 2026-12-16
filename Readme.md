@@ -33,9 +33,10 @@ its text. 2.3.0 keeps what the API says about the text:
   store rating likewise, the reviews page and the widgets staying those of the language. The resources, the "next
   reviews" routes and the loops follow the setting;
 - `SendOrder` without `--locale` runs for the default language of the shop (it was always `fr_FR`). An order goes to
-  the account of its language when that language has an order key; the orders of a language without one go with the
-  run of the default language, to its account, products described in the default language. A run of a language
-  without a key sends nothing and says so. Before, those orders stayed pending for ever.
+  the account of its language when that language has an order key of its own; the orders of a language without one,
+  or whose key is the one of the default language, go with the run of the default language, to its account, products
+  described in the default language. A run of such a language sends nothing and says so. Before, those orders stayed
+  pending for ever.
 
 ## Changes in 2.1.0
 
@@ -91,7 +92,8 @@ php bin/console module:GuaranteedOpinion:SendOrder --locale fr_FR
 ```
 
 `SendOrder` without `--locale` runs for the default language of the shop and also sends the orders of the languages
-that have no order key (no account of their own); a language with its own key needs its own run.
+that have no account of their own (no order key, or the key of the default language); a language with its own key
+needs its own run.
 
 (If you are using the Guaranteed Reviews widget and widget iframe, you don't need to import your site reviews.)
 

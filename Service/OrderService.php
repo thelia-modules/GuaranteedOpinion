@@ -113,11 +113,20 @@ class OrderService
     }
 
     /**
-     * Whether the language has a Guaranteed Reviews account of its own (an order key).
+     * Whether the language has a Guaranteed Reviews account of its own: an order key, other than the one of the default
+     * language (a language that shares the default key is the default account, its orders go with the default run).
      */
-    public static function hasOrderKey(string $locale): bool
+    public function hasOwnAccount(string $locale): bool
     {
-        return '' !== trim((string) GuaranteedOpinion::getConfigValue(GuaranteedOpinion::API_ORDER_CONFIG_KEY, null, $locale));
+        $key = self::orderKey($locale);
+
+        if ('' === $key) {
+            return false;
+        }
+
+        $defaultLocale = $this->defaultLocale();
+
+        return $locale === $defaultLocale || $key !== self::orderKey($defaultLocale);
     }
 
     /**
@@ -147,21 +156,24 @@ class OrderService
      */
     private function languagesSentWith(Lang $lang): array
     {
-        $isDefault = $this->defaultLocale() === $lang->getLocale();
-
-        if (!$isDefault) {
-            return self::hasOrderKey((string) $lang->getLocale()) ? [(int) $lang->getId()] : [];
+        if ($this->defaultLocale() !== $lang->getLocale()) {
+            return $this->hasOwnAccount((string) $lang->getLocale()) ? [(int) $lang->getId()] : [];
         }
 
         $languageIds = [(int) $lang->getId()];
 
         foreach (LangQuery::create()->filterById($lang->getId(), Criteria::NOT_EQUAL)->find() as $other) {
-            if (!self::hasOrderKey((string) $other->getLocale())) {
+            if (!$this->hasOwnAccount((string) $other->getLocale())) {
                 $languageIds[] = (int) $other->getId();
             }
         }
 
         return $languageIds;
+    }
+
+    private static function orderKey(string $locale): string
+    {
+        return trim((string) GuaranteedOpinion::getConfigValue(GuaranteedOpinion::API_ORDER_CONFIG_KEY, null, $locale));
     }
 
     /**

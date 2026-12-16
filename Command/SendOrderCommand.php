@@ -48,8 +48,8 @@ class SendOrderCommand extends ContainerAwareCommand
         $locale = (string) ($input->getOption('locale') ?: $this->orderService->defaultLocale());
 
         try {
-            if ($locale !== $this->orderService->defaultLocale() && !OrderService::hasOrderKey($locale)) {
-                $output->write(\sprintf("No order key for %s: its orders are sent with the default language %s\n", $locale, $this->orderService->defaultLocale()));
+            if ($locale !== $this->orderService->defaultLocale() && !$this->orderService->hasOwnAccount($locale)) {
+                $output->write(\sprintf("No account of its own for %s: its orders are sent with the default language %s\n", $locale, $this->orderService->defaultLocale()));
 
                 return self::SUCCESS;
             }
