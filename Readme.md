@@ -18,9 +18,10 @@ Guaranteed Reviews gives the account of each language the reviews of the other a
 same review id. The `locale` of a review is the language of the account it was read from, not always the language of
 its text. 2.3.0 keeps what the API says about the text:
 
-- two columns on the product and store reviews: `language` (`lang` of the API, e.g. `de`) and `translated`
-  (`transl`, true when Guaranteed Reviews translated the text). Rows imported before 2.3.0 have no value until the
-  next import of their language;
+- two columns on the product and store reviews: `language` (`lang` of the API, e.g. `fr`: the language the customer
+  wrote in, kept on a translated copy) and `translated` (`transl`, true when Guaranteed Reviews translated the
+  text). The text is in `language` when it is not translated, in the language of the account when it is. Rows
+  imported before 2.3.0 have no value until the next import of their language;
 - on every import, the text of a review already stored follows the API with its language and flag: a review first
   returned untranslated gets its translation at the next import (before, the text was never updated);
 - the product and store review resources return `language` and `translated`;
@@ -102,8 +103,8 @@ needs its own run.
 
 Read-only, public, in the language given by `locale` (by default the language of the visitor), or of every language
 with the "Same reviews in every language" setting (above). Public fields only:
-rate, display name, dates, text and reply, the language of the text (`language`) and whether it was translated
-(`translated`), never the order nor the e-mail of the customer.
+rate, display name, dates, text and reply, the language the review was written in (`language`) and whether its
+text was translated into the language of the account (`translated`), never the order nor the e-mail of the customer.
 
 | Route | Content |
 |-------|---------|

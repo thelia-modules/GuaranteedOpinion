@@ -25,7 +25,7 @@ use GuaranteedOpinion\Model\GuaranteedOpinionSiteReviewQuery;
  * translated or not. By default a language shows the reviews of its own account. With the "same reviews in every
  * language" setting, every language shows every review once: the row of its own account when there is one (the text in
  * its language), else the original text (a row not translated), else the row of the first locale in alphabetical
- * order; `language` tells the language of the text. Every language then shows the same reviews, and as many.
+ * order; `language` tells the language the review was written in. Every language then shows the same reviews, and as many.
  */
 final class ReviewLanguages
 {

@@ -208,7 +208,7 @@ final class UpdateScriptTest extends TestCase
     }
 
     /**
-     * 2.2.0 to 2.3.0: the language of the text and the translation flag added to both review tables, every row kept
+     * 2.2.0 to 2.3.0: the original language and the translation flag added to both review tables, every row kept
      * (no value until the next import), and the script may run again.
      */
     public function testThe230ScriptAddsTheLanguageAndTheTranslationFlagToA220Schema(): void

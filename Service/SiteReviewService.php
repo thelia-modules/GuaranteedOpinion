@@ -26,7 +26,7 @@ class SiteReviewService
 {
     /**
      * @param array<string, mixed> $row a review of the API: id, c (name), txt, date, r (rate), odate, reply, rdate, lang
-     *                                  (language of the text), transl (1 when Guaranteed Reviews translated it)
+     *                                  (language the review was written in), transl (1 when the text is a translation)
      */
     public function addGuaranteedOpinionSiteRow(array $row, string $locale): bool
     {
