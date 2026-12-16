@@ -32,10 +32,12 @@ final class ReviewLanguages
     /**
      * Keeps a row when no better row of the same review exists: the row of the language asked for is the best, then
      * a row not translated (unknown counts as translated), then the first locale in alphabetical order. %1$s: table,
-     * %2$s: review id column, %3$s, %4$s and %5$s: id, locale and translated columns of the outer query.
+     * %2$s: review id column, %3$s, %4$s and %5$s: id, locale and translated columns of the outer query. Propel binds
+     * the parameters with the type of the first column named: the locale comes first, an integer binding would make
+     * 'de_DE' = 0 true.
      */
-    private const ONE_ROW_PER_REVIEW = 'NOT EXISTS (SELECT 1 FROM `%1$s` `other` WHERE `other`.`%2$s` = %3$s'
-        .' AND `other`.`locale` <> %4$s AND (`other`.`locale` = ? OR (%4$s <> ?'
+    private const ONE_ROW_PER_REVIEW = 'NOT EXISTS (SELECT 1 FROM `%1$s` `other` WHERE `other`.`locale` <> %4$s'
+        .' AND `other`.`%2$s` = %3$s AND (`other`.`locale` = ? OR (%4$s <> ?'
         .' AND (COALESCE(`other`.`translated`, 1), `other`.`locale`) < (COALESCE(%5$s, 1), %4$s))))';
 
     public static function shared(): bool
