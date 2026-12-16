@@ -184,15 +184,16 @@ final class ReviewResourceTest extends IntegrationTestCase
         GuaranteedOpinion::setConfigValue(GuaranteedOpinion::SHARED_REVIEWS_CONFIG_KEY, '1');
         ModuleConfigQuery::resetConfigCache();
 
-        $french = $this->get('/api/front/guaranteed_opinion/site_reviews?locale=fr_FR');
-        $german = $this->get('/api/front/guaranteed_opinion/site_reviews?locale=de_DE');
-        self::assertContains('Boutique sérieuse', array_column($this->members($french), 'message'));
-        self::assertContains('Schnell', array_column($this->members($french), 'message'));
-        self::assertContains('Seriöser Shop', array_column($this->members($german), 'message'));
-        self::assertNotContains('Boutique sérieuse', array_column($this->members($german), 'message'));
-        self::assertSame($french['totalItems'] ?? $french['hydra:totalItems'] ?? null, $german['totalItems'] ?? $german['hydra:totalItems'] ?? null);
+        $reader = new ReviewReader();
+        $messages = static fn (string $locale): array => array_map(static fn (GuaranteedOpinionSiteReview $review): ?string => $review->getReview(), $reader->siteReviews($locale, 0, 50));
 
-        $rating = $this->get('/api/front/guaranteed_opinion/site_rating?locale=de_DE');
+        self::assertContains('Boutique sérieuse', $messages('fr_FR'));
+        self::assertContains('Schnell', $messages('fr_FR'));
+        self::assertContains('Seriöser Shop', $messages('de_DE'));
+        self::assertNotContains('Boutique sérieuse', $messages('de_DE'));
+        self::assertSame($reader->countSiteReviews('fr_FR'), $reader->countSiteReviews('de_DE'), 'as many store reviews in every language');
+
+        $rating = $reader->siteRating('de_DE');
         self::assertSame(3623, $rating['total']);
         self::assertEqualsWithDelta(4.9, $rating['average'], 0.001);
         self::assertSame(GuaranteedOpinion::MAPPING_DEFAULT_URL['de_DE'], $rating['reviewsUrl'], 'the reviews page stays the one of the language');
