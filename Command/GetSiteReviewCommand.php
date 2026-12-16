@@ -39,13 +39,13 @@ class GetSiteReviewCommand extends ContainerAwareCommand
         $this
             ->setName('module:GuaranteedOpinion:GetSiteReview')
             ->setDescription('Get site review from API Avis-Garantis')
-            ->addOption('locale', 'l', InputOption::VALUE_OPTIONAL, 'locale', 'fr_FR');
+            ->addOption('locale', 'l', InputOption::VALUE_OPTIONAL, 'Language whose store reviews are imported, the default language of the shop when omitted');
     }
 
     public function execute(InputInterface $input, OutputInterface $output): int
     {
         $siteReviewsAdded = 0;
-        $locale = (string) $input->getOption('locale');
+        $locale = (string) ($input->getOption('locale') ?: GuaranteedOpinion::defaultLocale());
 
         try {
             $apiResponse = $this->client->getReviewsFromApi('site', $locale);

@@ -15,12 +15,16 @@ declare(strict_types=1);
 namespace GuaranteedOpinion\Tests;
 
 use GuaranteedOpinion\Api\GuaranteedOpinionClient;
+use GuaranteedOpinion\Command\GetProductReviewCommand;
+use GuaranteedOpinion\Command\GetSiteReviewCommand;
 use GuaranteedOpinion\Command\SendOrderCommand;
 use GuaranteedOpinion\EventListeners\OrderListener;
 use GuaranteedOpinion\GuaranteedOpinion;
 use GuaranteedOpinion\Model\GuaranteedOpinionOrderQueue;
 use GuaranteedOpinion\Model\GuaranteedOpinionOrderQueueQuery;
 use GuaranteedOpinion\Service\OrderService;
+use GuaranteedOpinion\Service\ProductReviewService;
+use GuaranteedOpinion\Service\SiteReviewService;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpClient\Exception\TransportException;
@@ -204,6 +208,37 @@ final class OrderQueueTest extends IntegrationTestCase
         self::assertStringContainsString(self::GERMAN_ORDER_KEY, $sent[0]);
         self::assertSame([OrderService::STATUS_SENT, true], $this->rowState($germanRow));
         self::assertSame([OrderService::STATUS_PENDING, false], $this->rowState($frenchRow), 'French has its own account: it waits for its own run');
+    }
+
+    /**
+     * Without --locale, the imports read the account of the default language of the shop, not always the French one.
+     */
+    public function testWithoutLocaleTheImportsReadTheAccountOfTheDefaultLanguage(): void
+    {
+        LangQuery::create()->update(['ByDefault' => 0]);
+        LangQuery::create()->filterByLocale('de_DE')->update(['ByDefault' => 1]);
+        GuaranteedOpinion::setConfigValue(GuaranteedOpinion::API_REVIEW_CONFIG_KEY, 'french-review-key', 'fr_FR');
+        GuaranteedOpinion::setConfigValue(GuaranteedOpinion::API_REVIEW_CONFIG_KEY, 'german-review-key', 'de_DE');
+        ModuleConfigQuery::resetConfigCache();
+
+        $urls = [];
+        $client = new GuaranteedOpinionClient(new MockHttpClient(static function (string $method, string $url) use (&$urls): MockResponse {
+            $urls[] = $url;
+
+            return new MockResponse('{"reviews":[],"ratings":{"total":0,"average":0}}');
+        }));
+
+        foreach ([new GetSiteReviewCommand($client, new SiteReviewService()), new GetProductReviewCommand($client, new ProductReviewService())] as $command) {
+            $command->setContainer(static::getContainer());
+            $tester = new CommandTester($command);
+            self::assertSame(0, $tester->execute([]), $tester->getDisplay());
+        }
+
+        self::assertNotEmpty($urls);
+        self::assertStringContainsString('/german-review-key/site', $urls[0]);
+        foreach ($urls as $url) {
+            self::assertStringContainsString('/german-review-key/', $url);
+        }
     }
 
     public function testARefusedBatchStaysPending(): void

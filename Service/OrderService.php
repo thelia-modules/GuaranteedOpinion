@@ -107,9 +107,7 @@ class OrderService
      */
     public function defaultLocale(): string
     {
-        $default = LangQuery::create()->filterByByDefault(1)->orderById()->findOne() ?? LangQuery::create()->orderById()->findOne();
-
-        return (string) ($default?->getLocale() ?? 'fr_FR');
+        return GuaranteedOpinion::defaultLocale();
     }
 
     /**

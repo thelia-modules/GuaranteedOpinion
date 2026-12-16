@@ -22,6 +22,7 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Thelia\Core\Install\Database;
 use Thelia\Core\SharedCache\SharedCacheContributorInterface;
 use Thelia\Log\Tlog;
+use Thelia\Model\LangQuery;
 use Thelia\Module\BaseModule;
 
 class GuaranteedOpinion extends BaseModule
@@ -105,6 +106,17 @@ class GuaranteedOpinion extends BaseModule
                 $database->insertSql(null, [$file->getPathname()]);
             }
         }
+    }
+
+    /**
+     * The default language of the shop: the language of a command run without --locale, and the account that receives
+     * the orders of the languages without one.
+     */
+    public static function defaultLocale(): string
+    {
+        $default = LangQuery::create()->filterByByDefault(1)->orderById()->findOne() ?? LangQuery::create()->orderById()->findOne();
+
+        return (string) ($default?->getLocale() ?? 'fr_FR');
     }
 
     public static function log(mixed $message): void

@@ -32,7 +32,8 @@ its text. 2.3.0 keeps what the API says about the text:
   the most reviews (the language asked for on a tie), never a sum, which would count a translated review twice; the
   store rating likewise, the reviews page and the widgets staying those of the language. The resources, the "next
   reviews" routes and the loops follow the setting;
-- `SendOrder` without `--locale` runs for the default language of the shop (it was always `fr_FR`). An order goes to
+- `SendOrder`, `GetProductReview` and `GetSiteReview` without `--locale` run for the default language of the shop (it
+  was always `fr_FR`). An order goes to
   the account of its language when that language has an order key of its own; the orders of a language without one,
   or whose key is the one of the default language, go with the run of the default language, to its account, products
   described in the default language. A run of such a language sends nothing and says so. Before, those orders stayed
