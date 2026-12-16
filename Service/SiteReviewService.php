@@ -25,7 +25,8 @@ use Propel\Runtime\Exception\PropelException;
 class SiteReviewService
 {
     /**
-     * @param array<string, mixed> $row a review of the API: id, c (name), txt, date, r (rate), odate, reply, rdate
+     * @param array<string, mixed> $row a review of the API: id, c (name), txt, date, r (rate), odate, reply, rdate, lang
+     *                                  (language the review was written in), transl (1 when the text is a translation)
      */
     public function addGuaranteedOpinionSiteRow(array $row, string $locale): bool
     {
@@ -41,12 +42,17 @@ class SiteReviewService
                     ->setSiteReviewId((int) $row['id'])
                     ->setLocale($locale)
                     ->setName(ReviewText::nullable($row['c'] ?? null))
-                    ->setReview(ReviewText::nullable($row['txt'] ?? null))
                     ->setReviewDate(ReviewText::nullable($row['date'] ?? null))
                     ->setRate((string) ($row['r'] ?? '0'))
                     ->setOrderDate(ReviewText::nullable($row['odate'] ?? null));
-                $review->save();
             }
+
+            // A text may be translated after its first import: the text, its language and the translation flag
+            // follow the API on every import. Propel only writes the columns that changed.
+            $review
+                ->setReview(ReviewText::nullable($row['txt'] ?? null))
+                ->setLanguage(ReviewText::language($row['lang'] ?? null))
+                ->setTranslated(ReviewText::flag($row['transl'] ?? null));
 
             $reply = ReviewText::nullable($row['reply'] ?? null);
             $replyDate = ReviewText::nullable($row['rdate'] ?? null);
@@ -55,8 +61,9 @@ class SiteReviewService
                 $review
                     ->setReply($reply)
                     ->setReplyDate($replyDate);
-                $review->save();
             }
+
+            $review->save();
         } catch (PropelException $e) {
             GuaranteedOpinion::log($e->getMessage());
 

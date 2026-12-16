@@ -22,6 +22,7 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Thelia\Core\Install\Database;
 use Thelia\Core\SharedCache\SharedCacheContributorInterface;
 use Thelia\Log\Tlog;
+use Thelia\Model\LangQuery;
 use Thelia\Module\BaseModule;
 
 class GuaranteedOpinion extends BaseModule
@@ -42,6 +43,9 @@ class GuaranteedOpinion extends BaseModule
 
     public const SITE_REVIEW_WIDGET_CONFIG_KEY = 'guaranteedopinion.site_review_widget';
     public const SITE_REVIEW_WIDGET_IFRAME_CONFIG_KEY = 'guaranteedopinion.site_review_widget_iframe';
+
+    /** "1": every language shows the same reviews and the rating of the account with the most reviews (ReviewLanguages). */
+    public const SHARED_REVIEWS_CONFIG_KEY = 'guaranteedopinion.shared_reviews';
 
     /** Public page listing every review, by language, when none is configured. */
     public const MAPPING_DEFAULT_URL = [
@@ -102,6 +106,17 @@ class GuaranteedOpinion extends BaseModule
                 $database->insertSql(null, [$file->getPathname()]);
             }
         }
+    }
+
+    /**
+     * The default language of the shop: the language of a command run without --locale, and the account that receives
+     * the orders of the languages without one.
+     */
+    public static function defaultLocale(): string
+    {
+        $default = LangQuery::create()->filterByByDefault(1)->orderById()->findOne() ?? LangQuery::create()->orderById()->findOne();
+
+        return (string) ($default?->getLocale() ?? 'fr_FR');
     }
 
     public static function log(mixed $message): void

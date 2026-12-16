@@ -16,6 +16,7 @@ namespace GuaranteedOpinion\Loop;
 
 use GuaranteedOpinion\Model\GuaranteedOpinionSiteReview;
 use GuaranteedOpinion\Model\GuaranteedOpinionSiteReviewQuery;
+use GuaranteedOpinion\Service\ReviewLanguages;
 use Propel\Runtime\ActiveQuery\Criteria;
 use Propel\Runtime\ActiveQuery\ModelCriteria;
 use Thelia\Core\Template\Element\BaseLoop;
@@ -68,7 +69,7 @@ class GuaranteedSiteLoop extends BaseLoop implements PropelSearchLoopInterface
             $search->filterByRate($minRate, Criteria::GREATER_EQUAL);
         }
 
-        $search->filterByLocale($this->loopLocale($this->getLangId()));
+        ReviewLanguages::filterSiteReviews($search, $this->loopLocale($this->getLangId()));
         $search->orderByReviewDate(Criteria::DESC);
 
         return $search;

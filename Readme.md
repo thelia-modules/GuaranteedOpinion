@@ -12,6 +12,34 @@ Add it in your main thelia composer.json file
 composer require thelia/guaranteed-opinion-module:^2.1
 ```
 
+## Changes in 2.3.0
+
+Guaranteed Reviews gives the account of each language the reviews of the other accounts, translated or not, under the
+same review id. The `locale` of a review is the language of the account it was read from, not always the language of
+its text. 2.3.0 keeps what the API says about the text:
+
+- two columns on the product and store reviews: `language` (`lang` of the API, e.g. `fr`: the language the customer
+  wrote in, kept on a translated copy) and `translated` (`transl`, true when Guaranteed Reviews translated the
+  text). The text is in `language` when it is not translated, in the language of the account when it is. Rows
+  imported before 2.3.0 have no value until the next import of their language;
+- on every import, the text of a review already stored follows the API with its language and flag: a review first
+  returned untranslated gets its translation at the next import (before, the text was never updated);
+- the product and store review resources return `language` and `translated`;
+- `Config/update/2.3.0.sql` adds the two columns, and may run again;
+- new setting "Same reviews in every language" (configuration page, off by default): every language shows every
+  review once, the row of its own account when there is one (the text in its language), else the original text (a
+  row not translated), else the row of the first locale in alphabetical order. Every language then shows the same
+  reviews and as many, store reviews included. The rating of a product is then the one of the account that counts
+  the most reviews (the language asked for on a tie), never a sum, which would count a translated review twice; the
+  store rating likewise, the reviews page and the widgets staying those of the language. The resources, the "next
+  reviews" routes and the loops follow the setting;
+- `SendOrder`, `GetProductReview` and `GetSiteReview` without `--locale` run for the default language of the shop (it
+  was always `fr_FR`). An order goes to
+  the account of its language when that language has an order key of its own; the orders of a language without one,
+  or whose key is the one of the default language, go with the run of the default language, to its account, products
+  described in the default language. A run of such a language sends nothing and says so. Before, those orders stayed
+  pending for ever.
+
 ## Changes in 2.1.0
 
 The 1.1.x line (Thelia 2) handled one Guaranteed Reviews account per shop language; 2.0.0 had lost it. 2.1.0
@@ -65,12 +93,18 @@ php bin/console module:GuaranteedOpinion:GetSiteReview --locale fr_FR
 php bin/console module:GuaranteedOpinion:SendOrder --locale fr_FR
 ```
 
+`SendOrder` without `--locale` runs for the default language of the shop and also sends the orders of the languages
+that have no account of their own (no order key, or the key of the default language); a language with its own key
+needs its own run.
+
 (If you are using the Guaranteed Reviews widget and widget iframe, you don't need to import your site reviews.)
 
 ## API
 
-Read-only, public, in the language given by `locale` (by default the language of the visitor). Public fields only:
-rate, display name, dates, text and reply, never the order nor the e-mail of the customer.
+Read-only, public, in the language given by `locale` (by default the language of the visitor), or of every language
+with the "Same reviews in every language" setting (above). Public fields only:
+rate, display name, dates, text and reply, the language the review was written in (`language`) and whether its
+text was translated into the language of the account (`translated`), never the order nor the e-mail of the customer.
 
 | Route | Content |
 |-------|---------|

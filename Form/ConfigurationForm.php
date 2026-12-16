@@ -16,6 +16,7 @@ namespace GuaranteedOpinion\Form;
 
 use GuaranteedOpinion\GuaranteedOpinion;
 use GuaranteedOpinion\Service\EditionLocaleResolver;
+use GuaranteedOpinion\Service\ReviewLanguages;
 use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
@@ -94,6 +95,16 @@ class ConfigurationForm extends BaseForm
                 ]
             )
 
+            ->add(
+                'shared_reviews',
+                CheckboxType::class,
+                [
+                    'data' => ReviewLanguages::shared(),
+                    'label' => $translator->trans('Same reviews in every language', [], GuaranteedOpinion::DOMAIN_NAME),
+                    'help' => $translator->trans('Every language shows every review once, in its language when translated, and the rating of the account with the most reviews.', [], GuaranteedOpinion::DOMAIN_NAME),
+                    'required' => false,
+                ]
+            )
             ->add(
                 'site_review_widget',
                 TextareaType::class,

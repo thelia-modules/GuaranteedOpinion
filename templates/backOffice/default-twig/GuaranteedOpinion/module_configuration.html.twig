@@ -79,6 +79,16 @@
                     {{ form_errors(form.site_review_widget_iframe) }}
                 </div>
             </div>
+
+            <div class="col-md-6">
+                <h5>{{ 'Languages'|trans({}, 'guaranteedopinion.bo.default') }}</h5>
+
+                <div class="mb-3 form-check">
+                    {{ form_widget(form.shared_reviews, {attr: {class: 'form-check-input'}}) }}
+                    {{ form_label(form.shared_reviews, null, {label_attr: {class: 'form-check-label'}}) }}
+                    {{ form_help(form.shared_reviews) }}
+                </div>
+            </div>
         </div>
 
         <div class="mt-3">

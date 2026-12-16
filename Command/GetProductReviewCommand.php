@@ -17,6 +17,7 @@ namespace GuaranteedOpinion\Command;
 use GuaranteedOpinion\Api\GuaranteedOpinionClient;
 use GuaranteedOpinion\Event\GuaranteedOpinionEvents;
 use GuaranteedOpinion\Event\ProductReviewEvent;
+use GuaranteedOpinion\GuaranteedOpinion;
 use GuaranteedOpinion\Service\ProductReviewService;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -41,7 +42,7 @@ class GetProductReviewCommand extends ContainerAwareCommand
         $this
             ->setName('module:GuaranteedOpinion:GetProductReview')
             ->setDescription('Get product review from API Avis-Garantis')
-            ->addOption('locale', 'l', InputOption::VALUE_OPTIONAL, 'locale', 'fr_FR');
+            ->addOption('locale', 'l', InputOption::VALUE_OPTIONAL, 'Language whose product reviews are imported, the default language of the shop when omitted');
     }
 
     public function execute(InputInterface $input, OutputInterface $output): int
@@ -49,7 +50,7 @@ class GetProductReviewCommand extends ContainerAwareCommand
         $productReviewsAdded = 0;
         $productReviewsRemoved = 0;
         $rowsTreated = 0;
-        $locale = (string) $input->getOption('locale');
+        $locale = (string) ($input->getOption('locale') ?: GuaranteedOpinion::defaultLocale());
 
         try {
             $products = ProductQuery::create()->findByVisible(1);

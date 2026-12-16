@@ -16,10 +16,12 @@ namespace GuaranteedOpinion\Service;
 
 use GuaranteedOpinion\Event\GuaranteedOpinionEvents;
 use GuaranteedOpinion\Event\ProductReviewEvent;
+use GuaranteedOpinion\GuaranteedOpinion;
 use GuaranteedOpinion\Model\GuaranteedOpinionOrderQueueQuery;
 use Propel\Runtime\ActiveQuery\Criteria;
 use Propel\Runtime\Exception\PropelException;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use Thelia\Model\Lang;
 use Thelia\Model\LangQuery;
 use Thelia\Model\Order;
 use Thelia\Model\OrderProduct;
@@ -42,6 +44,10 @@ class OrderService
     }
 
     /**
+     * The orders a run sends to the Guaranteed Reviews account of $locale: those placed in its language, and with the
+     * default language of the shop those of every language that has no order key of its own (no account), described
+     * in the default language. A language without a key of its own sends nothing: its orders go with the default one.
+     *
      * @throws PropelException
      * @throws \RuntimeException when the language is unknown
      */
@@ -51,6 +57,12 @@ class OrderService
 
         if (null === $lang) {
             throw new \RuntimeException(\sprintf('Unknown language %s', $locale));
+        }
+
+        $languageIds = $this->languagesSentWith($lang);
+
+        if ([] === $languageIds) {
+            return new OrderBatch($locale, [], []);
         }
 
         $pendingRows = GuaranteedOpinionOrderQueueQuery::create()
@@ -69,7 +81,7 @@ class OrderService
         }
 
         $ordersOfLanguage = [];
-        foreach (OrderQuery::create()->filterById(array_values(array_unique($orderIds)), Criteria::IN)->filterByLangId($lang->getId())->find() as $order) {
+        foreach (OrderQuery::create()->filterById(array_values(array_unique($orderIds)), Criteria::IN)->filterByLangId($languageIds, Criteria::IN)->find() as $order) {
             $ordersOfLanguage[$order->getId()] = $order;
         }
 
@@ -88,6 +100,31 @@ class OrderService
         }
 
         return new OrderBatch($locale, array_values($jsonOrders), $queueIds);
+    }
+
+    /**
+     * The default language of the shop, whose account receives the orders of the languages without one.
+     */
+    public function defaultLocale(): string
+    {
+        return GuaranteedOpinion::defaultLocale();
+    }
+
+    /**
+     * Whether the language has a Guaranteed Reviews account of its own: an order key, other than the one of the default
+     * language (a language that shares the default key is the default account, its orders go with the default run).
+     */
+    public function hasOwnAccount(string $locale): bool
+    {
+        $key = self::orderKey($locale);
+
+        if ('' === $key) {
+            return false;
+        }
+
+        $defaultLocale = $this->defaultLocale();
+
+        return $locale === $defaultLocale || $key !== self::orderKey($defaultLocale);
     }
 
     /**
@@ -110,6 +147,31 @@ class OrderService
                 ->setStatus(self::STATUS_SENT)
                 ->save();
         }
+    }
+
+    /**
+     * @return list<int> the languages whose orders the run of $lang sends
+     */
+    private function languagesSentWith(Lang $lang): array
+    {
+        if ($this->defaultLocale() !== $lang->getLocale()) {
+            return $this->hasOwnAccount((string) $lang->getLocale()) ? [(int) $lang->getId()] : [];
+        }
+
+        $languageIds = [(int) $lang->getId()];
+
+        foreach (LangQuery::create()->filterById($lang->getId(), Criteria::NOT_EQUAL)->find() as $other) {
+            if (!$this->hasOwnAccount((string) $other->getLocale())) {
+                $languageIds[] = (int) $other->getId();
+            }
+        }
+
+        return $languageIds;
+    }
+
+    private static function orderKey(string $locale): string
+    {
+        return trim((string) GuaranteedOpinion::getConfigValue(GuaranteedOpinion::API_ORDER_CONFIG_KEY, null, $locale));
     }
 
     /**

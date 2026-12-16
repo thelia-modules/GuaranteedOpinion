@@ -52,6 +52,31 @@ final class ProductReviewImportTest extends IntegrationTestCase
         self::assertNull(GuaranteedOpinionProductReviewQuery::create()->findPk(['55', 'fr_FR'])?->getReply());
     }
 
+    /**
+     * The account of a language returns the reviews of the other accounts, translated or not: the language of the
+     * text and the translation flag of the API are kept, and follow the API when the text is translated later.
+     */
+    public function testTheLanguageOfTheTextAndTheTranslationFlagFollowTheApi(): void
+    {
+        $service = new ProductReviewService();
+
+        $service->addGuaranteedOpinionProductRow([...$this->apiReview('71'), 'txt' => 'Sehr gut', 'lang' => 'DE', 'transl' => 0], self::PRODUCT_ID, 'fr_FR');
+        $untranslated = GuaranteedOpinionProductReviewQuery::create()->findPk(['71', 'fr_FR']);
+        self::assertSame('de', $untranslated?->getLanguage(), 'a German text read from the French account stays German');
+        self::assertFalse($untranslated?->getTranslated());
+
+        $service->addGuaranteedOpinionProductRow([...$this->apiReview('71'), 'txt' => 'Très bien', 'lang' => 'fr', 'transl' => 1], self::PRODUCT_ID, 'fr_FR');
+        $translated = GuaranteedOpinionProductReviewQuery::create()->findPk(['71', 'fr_FR']);
+        self::assertSame('Très bien', $translated?->getReview(), 'the translation replaces the text');
+        self::assertSame('fr', $translated?->getLanguage());
+        self::assertTrue($translated?->getTranslated());
+
+        $service->addGuaranteedOpinionProductRow($this->apiReview('72'), self::PRODUCT_ID, 'fr_FR');
+        $unknown = GuaranteedOpinionProductReviewQuery::create()->findPk(['72', 'fr_FR']);
+        self::assertNull($unknown?->getLanguage(), 'no lang in the answer: unknown, not the locale of the account');
+        self::assertNull($unknown?->getTranslated());
+    }
+
     public function testRemovingTheReviewsDeletedFromOneLanguageKeepsTheOtherLanguages(): void
     {
         $service = new ProductReviewService();
@@ -89,6 +114,19 @@ final class ProductReviewImportTest extends IntegrationTestCase
         self::assertTrue($service->addGuaranteedOpinionSiteRow($this->apiReview('7001'), 'de_DE'));
 
         self::assertSame(2, GuaranteedOpinionSiteReviewQuery::create()->filterBySiteReviewId(7001)->count());
+    }
+
+    public function testAStoreReviewKeepsTheLanguageOfItsTextAndItsTranslationFlag(): void
+    {
+        $service = new SiteReviewService();
+
+        $service->addGuaranteedOpinionSiteRow([...$this->apiReview('7002'), 'txt' => 'Schnell', 'lang' => 'fr', 'transl' => '1'], 'fr_FR');
+        $service->addGuaranteedOpinionSiteRow([...$this->apiReview('7002'), 'txt' => 'Rapide', 'lang' => 'xx-not a language', 'transl' => '0'], 'fr_FR');
+
+        $review = GuaranteedOpinionSiteReviewQuery::create()->findPk([7002, 'fr_FR']);
+        self::assertSame('Rapide', $review?->getReview());
+        self::assertNull($review?->getLanguage(), 'what does not look like a language code is not stored');
+        self::assertFalse($review?->getTranslated());
     }
 
     /**

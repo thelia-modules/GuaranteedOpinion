@@ -39,15 +39,21 @@ class SendOrderCommand extends ContainerAwareCommand
         $this
             ->setName('module:GuaranteedOpinion:SendOrder')
             ->setDescription('Send orders to API Avis-Garantis')
-            ->addOption('locale', 'l', InputOption::VALUE_OPTIONAL, 'locale', 'fr_FR');
+            ->addOption('locale', 'l', InputOption::VALUE_OPTIONAL, 'Language whose account receives the orders, the default language of the shop when omitted (it also sends the orders of the languages without an order key)');
     }
 
     public function execute(InputInterface $input, OutputInterface $output): int
     {
         $this->initRequest();
-        $locale = (string) $input->getOption('locale');
+        $locale = (string) ($input->getOption('locale') ?: $this->orderService->defaultLocale());
 
         try {
+            if ($locale !== $this->orderService->defaultLocale() && !$this->orderService->hasOwnAccount($locale)) {
+                $output->write(\sprintf("No account of its own for %s: its orders are sent with the default language %s\n", $locale, $this->orderService->defaultLocale()));
+
+                return self::SUCCESS;
+            }
+
             $batch = $this->orderService->prepareOrderBatch($locale);
 
             if ($batch->isEmpty()) {

@@ -19,6 +19,7 @@ use GuaranteedOpinion\GuaranteedOpinion;
 use GuaranteedOpinion\Model\GuaranteedOpinionProductRating;
 use GuaranteedOpinion\Model\GuaranteedOpinionProductReview;
 use GuaranteedOpinion\Model\GuaranteedOpinionSiteReview;
+use GuaranteedOpinion\Service\ReviewLanguages;
 use GuaranteedOpinion\Service\ReviewReader;
 use Propel\Runtime\Connection\ConnectionWrapper;
 use Propel\Runtime\Propel;
@@ -65,7 +66,7 @@ final class ReviewResourceTest extends IntegrationTestCase
 
         self::assertSame(['102', '103'], array_column($members, 'id'));
         self::assertSame(['de_DE'], array_values(array_unique(array_column($members, 'locale'))));
-        $publicFields = ['id', 'productId', 'locale', 'rate', 'name', 'message', 'reviewDate', 'reply', 'replyDate'];
+        $publicFields = ['id', 'productId', 'locale', 'rate', 'name', 'message', 'reviewDate', 'reply', 'replyDate', 'language', 'translated'];
         foreach ($members as $member) {
             self::assertSame([], array_values(array_diff(
                 array_filter(array_keys($member), static fn (string $key): bool => !str_starts_with($key, '@')),
@@ -81,6 +82,121 @@ final class ReviewResourceTest extends IntegrationTestCase
 
         $french = $this->members($this->get('/api/front/guaranteed_opinion/product_reviews?productId='.$productId.'&locale=fr_FR'));
         self::assertSame(['Très bien'], array_column($french, 'message'));
+    }
+
+    public function testAReviewGivesTheLanguageOfItsTextAndWhetherItWasTranslated(): void
+    {
+        $productId = $this->productId();
+        $this->productReview('111', 'fr_FR', $productId, '2026-01-01', 'Sehr gut', language: 'de', translated: false);
+        $this->productReview('112', 'fr_FR', $productId, '2026-01-02', 'Très bien', language: 'fr', translated: true);
+        $this->productReview('113', 'fr_FR', $productId, '2026-01-03', 'Parfait');
+        $this->siteReview(9011, 'fr_FR', '2026-01-01', 'Zuverlässig', language: 'de', translated: false);
+
+        $members = $this->members($this->get('/api/front/guaranteed_opinion/product_reviews?productId='.$productId.'&locale=fr_FR'));
+        $byId = array_column($members, null, 'id');
+
+        self::assertSame(['de', false], [$byId['111']['language'], $byId['111']['translated']]);
+        self::assertSame(['fr', true], [$byId['112']['language'], $byId['112']['translated']]);
+        self::assertNull($byId['113']['language'] ?? null, 'imported before 2.3.0: unknown');
+        self::assertNull($byId['113']['translated'] ?? null);
+
+        $site = array_column($this->members($this->get('/api/front/guaranteed_opinion/site_reviews?locale=fr_FR')), null, 'id');
+        self::assertSame(['de', false], [$site[9011]['language'], $site[9011]['translated']]);
+    }
+
+    /**
+     * With the setting, every language shows every review once: its own translation, else the original text, else
+     * the first locale; and as many reviews in every language. Without it, each language keeps its own account.
+     */
+    public function testWithTheSharedSettingEveryLanguageShowsTheSameReviews(): void
+    {
+        $productId = $this->productId();
+        $this->productReview('201', 'fr_FR', $productId, '2026-01-01', 'Très bien', language: 'fr', translated: false);
+        $this->productReview('201', 'de_DE', $productId, '2026-01-01', 'Sehr gut', language: 'de', translated: true);
+        $this->productReview('202', 'de_DE', $productId, '2026-02-01', 'Schnell', language: 'de', translated: false);
+        $this->productReview('203', 'fr_FR', $productId, '2026-03-01', 'Parfait', language: 'fr', translated: false);
+        $this->productReview('203', 'en_US', $productId, '2026-03-01', 'Perfect', language: 'en', translated: true);
+        $uri = '/api/front/guaranteed_opinion/product_reviews?productId='.$productId.'&locale=';
+
+        self::assertSame(['Schnell', 'Sehr gut'], array_column($this->members($this->get($uri.'de_DE')), 'message'), 'setting off: the German account only');
+
+        GuaranteedOpinion::setConfigValue(GuaranteedOpinion::SHARED_REVIEWS_CONFIG_KEY, '1');
+        ModuleConfigQuery::resetConfigCache();
+
+        $expected = [
+            'de_DE' => ['Parfait', 'Schnell', 'Sehr gut'],
+            'fr_FR' => ['Parfait', 'Schnell', 'Très bien'],
+            'en_US' => ['Perfect', 'Schnell', 'Très bien'],
+        ];
+        foreach ($expected as $locale => $messages) {
+            $body = $this->get($uri.$locale);
+            self::assertSame($messages, array_column($this->members($body), 'message'), $locale);
+            self::assertSame(3, $body['totalItems'] ?? $body['hydra:totalItems'] ?? null, $locale.': as many reviews in every language');
+        }
+
+        $secondPage = $this->members($this->get($uri.'de_DE&itemsPerPage=2&page=2'));
+        self::assertSame([['201', 'Sehr gut', 'de_DE', 'de']], array_map(static fn (array $review): array => [$review['id'], $review['message'], $review['locale'], $review['language']], $secondPage));
+        $german = array_column($this->members($this->get($uri.'de_DE')), null, 'id');
+        self::assertSame(['fr_FR', 'fr', false], [$german['203']['locale'], $german['203']['language'], $german['203']['translated']], 'the original text, with its language');
+
+        $request = Request::create('/guaranteed_opinion/product_reviews/'.$productId.'/offset/0/limit/10');
+        $session = new Session(new MockArraySessionStorage());
+        $session->setLang(LangQuery::create()->findOneByLocale('de_DE') ?? self::fail('de_DE is missing from the test database'));
+        $request->setSession($session);
+        $json = json_decode((string) (new FrontController())->productReviews($productId, 0, 10, $request, new ReviewReader())->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame(['Parfait', 'Schnell', 'Sehr gut'], array_column($json['reviews'], 'message'), 'the "next reviews" route follows the setting');
+    }
+
+    public function testWithTheSharedSettingTheRatingIsTheOneOfTheAccountWithTheMostReviews(): void
+    {
+        $productId = $this->productId();
+        $tie = $this->productId();
+        $this->rating($productId, 'fr_FR', 12, '4.6');
+        $this->rating($productId, 'de_DE', 3, '4.1');
+        $this->rating($tie, 'fr_FR', 5, '4.0');
+        $this->rating($tie, 'de_DE', 5, '4.8');
+        GuaranteedOpinion::setConfigValue(GuaranteedOpinion::SHARED_REVIEWS_CONFIG_KEY, '1');
+        ModuleConfigQuery::resetConfigCache();
+
+        foreach (['de_DE' => 4.8, 'fr_FR' => 4.0] as $locale => $tieAverage) {
+            $members = $this->members($this->get('/api/front/guaranteed_opinion/product_ratings?productId[]='.$productId.'&productId[]='.$tie.'&locale='.$locale));
+            $byProduct = array_column($members, null, 'productId');
+
+            self::assertSame(12, $byProduct[$productId]['total'], $locale.': never a sum');
+            self::assertEqualsWithDelta(4.6, $byProduct[$productId]['average'], 0.001);
+            self::assertEqualsWithDelta($tieAverage, $byProduct[$tie]['average'], 0.001, $locale.': its own account on a tie');
+        }
+
+        $reader = new ReviewReader();
+        ReviewLanguages::shared();
+        self::assertSame(1, $this->countQueries(static fn () => $reader->productRatings([$productId, $tie], 'de_DE')));
+    }
+
+    public function testWithTheSharedSettingTheStoreShowsTheSameReviewsAndTheRatingOfTheLargestAccount(): void
+    {
+        $this->siteReview(9101, 'fr_FR', '2026-01-01', 'Boutique sérieuse', language: 'fr', translated: false);
+        $this->siteReview(9101, 'de_DE', '2026-01-01', 'Seriöser Shop', language: 'de', translated: true);
+        $this->siteReview(9102, 'de_DE', '2026-02-01', 'Schnell', language: 'de', translated: false);
+        GuaranteedOpinion::setConfigValue(GuaranteedOpinion::SITE_RATING_TOTAL_CONFIG_KEY, '3623', 'fr_FR');
+        GuaranteedOpinion::setConfigValue(GuaranteedOpinion::SITE_RATING_AVERAGE_CONFIG_KEY, '4.9', 'fr_FR');
+        GuaranteedOpinion::setConfigValue(GuaranteedOpinion::SITE_RATING_TOTAL_CONFIG_KEY, '1044', 'de_DE');
+        GuaranteedOpinion::setConfigValue(GuaranteedOpinion::SITE_RATING_AVERAGE_CONFIG_KEY, '4.7', 'de_DE');
+        GuaranteedOpinion::setConfigValue(GuaranteedOpinion::SHARED_REVIEWS_CONFIG_KEY, '1');
+        ModuleConfigQuery::resetConfigCache();
+
+        $reader = new ReviewReader();
+        $messages = static fn (string $locale): array => array_map(static fn (GuaranteedOpinionSiteReview $review): ?string => $review->getReview(), $reader->siteReviews($locale, 0, 50));
+
+        self::assertContains('Boutique sérieuse', $messages('fr_FR'));
+        self::assertContains('Schnell', $messages('fr_FR'));
+        self::assertContains('Seriöser Shop', $messages('de_DE'));
+        self::assertNotContains('Boutique sérieuse', $messages('de_DE'));
+        self::assertSame($reader->countSiteReviews('fr_FR'), $reader->countSiteReviews('de_DE'), 'as many store reviews in every language');
+
+        $rating = $reader->siteRating('de_DE');
+        self::assertSame(3623, $rating['total']);
+        self::assertEqualsWithDelta(4.9, $rating['average'], 0.001);
+        self::assertSame(GuaranteedOpinion::MAPPING_DEFAULT_URL['de_DE'], $rating['reviewsUrl'], 'the reviews page stays the one of the language');
     }
 
     public function testProductReviewsRefuseAMissingProduct(): void
@@ -111,6 +227,7 @@ final class ReviewResourceTest extends IntegrationTestCase
         }
 
         $reader = new ReviewReader();
+        ReviewLanguages::shared(); // a setting, read once per process
         $queriesForOne = $this->countQueries(static fn () => $reader->productRatings([$productIds[0]], 'de_DE'));
         $ratings = [];
         $queriesForSix = $this->countQueries(static function () use ($reader, $productIds, &$ratings): void {
@@ -232,9 +349,11 @@ final class ReviewResourceTest extends IntegrationTestCase
         return (int) $fixtures->product($fixtures->category(), $fixtures->taxRule(), $fixtures->currency())->getId();
     }
 
-    private function productReview(string $id, string $locale, int $productId, string $date, string $message, ?string $reply = null): void
+    private function productReview(string $id, string $locale, int $productId, string $date, string $message, ?string $reply = null, ?string $language = null, ?bool $translated = null): void
     {
         (new GuaranteedOpinionProductReview())
+            ->setLanguage($language)
+            ->setTranslated($translated)
             ->setReply($reply)
             ->setReplyDate(null === $reply ? null : $date)
             ->setProductReviewId($id)
@@ -248,9 +367,11 @@ final class ReviewResourceTest extends IntegrationTestCase
             ->save();
     }
 
-    private function siteReview(int $id, string $locale, string $date, string $message): void
+    private function siteReview(int $id, string $locale, string $date, string $message, ?string $language = null, ?bool $translated = null): void
     {
         (new GuaranteedOpinionSiteReview())
+            ->setLanguage($language)
+            ->setTranslated($translated)
             ->setSiteReviewId($id)
             ->setLocale($locale)
             ->setName('Client '.$id)

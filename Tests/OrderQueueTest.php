@@ -15,12 +15,16 @@ declare(strict_types=1);
 namespace GuaranteedOpinion\Tests;
 
 use GuaranteedOpinion\Api\GuaranteedOpinionClient;
+use GuaranteedOpinion\Command\GetProductReviewCommand;
+use GuaranteedOpinion\Command\GetSiteReviewCommand;
 use GuaranteedOpinion\Command\SendOrderCommand;
 use GuaranteedOpinion\EventListeners\OrderListener;
 use GuaranteedOpinion\GuaranteedOpinion;
 use GuaranteedOpinion\Model\GuaranteedOpinionOrderQueue;
 use GuaranteedOpinion\Model\GuaranteedOpinionOrderQueueQuery;
 use GuaranteedOpinion\Service\OrderService;
+use GuaranteedOpinion\Service\ProductReviewService;
+use GuaranteedOpinion\Service\SiteReviewService;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpClient\Exception\TransportException;
@@ -97,6 +101,144 @@ final class OrderQueueTest extends IntegrationTestCase
         self::assertCount(2, $sent);
         self::assertStringContainsString(self::GERMAN_ORDER_KEY, $sent[1]);
         self::assertSame([OrderService::STATUS_SENT, true], $this->rowState($germanRow));
+    }
+
+    /**
+     * A language without an account of its own (no order key) never loses an order: the run of the default language,
+     * the one without --locale, sends them to the default account; its own run sends nothing.
+     */
+    public function testTheOrdersOfALanguageWithoutAnAccountGoWithTheDefaultLanguage(): void
+    {
+        LangQuery::create()->update(['ByDefault' => 0]);
+        LangQuery::create()->filterByLocale('fr_FR')->update(['ByDefault' => 1]);
+        GuaranteedOpinion::setConfigValue(GuaranteedOpinion::API_ORDER_CONFIG_KEY, '', 'de_DE');
+        ModuleConfigQuery::resetConfigCache();
+
+        $frenchOrder = $this->order('fr_FR');
+        $germanOrder = $this->order('de_DE');
+        $englishOrder = $this->order('en_US');
+        $rows = [$this->queue($frenchOrder), $this->queue($germanOrder), $this->queue($englishOrder)];
+
+        $sent = [];
+        $client = new GuaranteedOpinionClient(new MockHttpClient(static function (string $method, string $url, array $options) use (&$sent): MockResponse {
+            $sent[] = self::readBody($options);
+
+            return new MockResponse('{"success":1,"orders_count":3,"products_imported":0,"message":"ok"}');
+        }));
+        $command = new SendOrderCommand($client, new OrderService($this->dispatcher()));
+        $command->setContainer(static::getContainer());
+        $tester = new CommandTester($command);
+
+        self::assertSame(0, $tester->execute(['--locale' => 'de_DE']), $tester->getDisplay());
+        self::assertSame([], $sent, 'no account for German: its own run sends nothing');
+        self::assertStringContainsString('fr_FR', $tester->getDisplay());
+        self::assertSame([OrderService::STATUS_PENDING, false], $this->rowState($rows[1]));
+
+        self::assertSame(0, $tester->execute([]), $tester->getDisplay());
+        self::assertCount(1, $sent, 'one request, to the default account');
+        self::assertStringContainsString(self::FRENCH_ORDER_KEY, $sent[0]);
+        foreach ([$frenchOrder, $germanOrder, $englishOrder] as $order) {
+            self::assertStringContainsString('"id_order":'.$order->getId(), $sent[0]);
+        }
+        foreach ($rows as $row) {
+            self::assertSame([OrderService::STATUS_SENT, true], $this->rowState($row));
+        }
+    }
+
+    /**
+     * A language whose order key is the one of the default language shares the default account: its orders go with the
+     * run of the default language, never twice, and its own run sends nothing.
+     */
+    public function testALanguageSharingTheDefaultKeyGoesWithTheDefaultLanguage(): void
+    {
+        LangQuery::create()->update(['ByDefault' => 0]);
+        LangQuery::create()->filterByLocale('fr_FR')->update(['ByDefault' => 1]);
+        GuaranteedOpinion::setConfigValue(GuaranteedOpinion::API_ORDER_CONFIG_KEY, self::FRENCH_ORDER_KEY, 'en_US');
+        ModuleConfigQuery::resetConfigCache();
+
+        $frenchOrder = $this->order('fr_FR');
+        $englishOrder = $this->order('en_US');
+        $germanRow = $this->queue($this->order('de_DE'));
+        $rows = [$this->queue($frenchOrder), $this->queue($englishOrder)];
+
+        $sent = [];
+        $client = new GuaranteedOpinionClient(new MockHttpClient(static function (string $method, string $url, array $options) use (&$sent): MockResponse {
+            $sent[] = self::readBody($options);
+
+            return new MockResponse('{"success":1,"orders_count":2,"products_imported":0,"message":"ok"}');
+        }));
+        $command = new SendOrderCommand($client, new OrderService($this->dispatcher()));
+        $command->setContainer(static::getContainer());
+        $tester = new CommandTester($command);
+
+        self::assertSame(0, $tester->execute(['--locale' => 'en_US']), $tester->getDisplay());
+        self::assertSame([], $sent, 'English shares the French account: its own run sends nothing');
+        self::assertSame([OrderService::STATUS_PENDING, false], $this->rowState($rows[1]));
+
+        self::assertSame(0, $tester->execute(['--locale' => 'fr_FR']), $tester->getDisplay());
+        self::assertCount(1, $sent);
+        self::assertStringContainsString(self::FRENCH_ORDER_KEY, $sent[0]);
+        foreach ([$frenchOrder, $englishOrder] as $order) {
+            self::assertStringContainsString('"id_order":'.$order->getId(), $sent[0]);
+        }
+        foreach ($rows as $row) {
+            self::assertSame([OrderService::STATUS_SENT, true], $this->rowState($row));
+        }
+        self::assertSame([OrderService::STATUS_PENDING, false], $this->rowState($germanRow), 'German has its own account');
+    }
+
+    public function testWithoutLocaleTheRunIsTheOneOfTheDefaultLanguageNotAlwaysFrench(): void
+    {
+        LangQuery::create()->update(['ByDefault' => 0]);
+        LangQuery::create()->filterByLocale('de_DE')->update(['ByDefault' => 1]);
+
+        $frenchRow = $this->queue($this->order('fr_FR'));
+        $germanRow = $this->queue($this->order('de_DE'));
+        $sent = [];
+        $client = new GuaranteedOpinionClient(new MockHttpClient(static function (string $method, string $url, array $options) use (&$sent): MockResponse {
+            $sent[] = self::readBody($options);
+
+            return new MockResponse('{"success":1,"orders_count":1,"products_imported":0,"message":"ok"}');
+        }));
+        $command = new SendOrderCommand($client, new OrderService($this->dispatcher()));
+        $command->setContainer(static::getContainer());
+
+        self::assertSame(0, (new CommandTester($command))->execute([]));
+        self::assertCount(1, $sent);
+        self::assertStringContainsString(self::GERMAN_ORDER_KEY, $sent[0]);
+        self::assertSame([OrderService::STATUS_SENT, true], $this->rowState($germanRow));
+        self::assertSame([OrderService::STATUS_PENDING, false], $this->rowState($frenchRow), 'French has its own account: it waits for its own run');
+    }
+
+    /**
+     * Without --locale, the imports read the account of the default language of the shop, not always the French one.
+     */
+    public function testWithoutLocaleTheImportsReadTheAccountOfTheDefaultLanguage(): void
+    {
+        LangQuery::create()->update(['ByDefault' => 0]);
+        LangQuery::create()->filterByLocale('de_DE')->update(['ByDefault' => 1]);
+        GuaranteedOpinion::setConfigValue(GuaranteedOpinion::API_REVIEW_CONFIG_KEY, 'french-review-key', 'fr_FR');
+        GuaranteedOpinion::setConfigValue(GuaranteedOpinion::API_REVIEW_CONFIG_KEY, 'german-review-key', 'de_DE');
+        ModuleConfigQuery::resetConfigCache();
+
+        $urls = [];
+        $client = new GuaranteedOpinionClient(new MockHttpClient(static function (string $method, string $url) use (&$urls): MockResponse {
+            $urls[] = $url;
+
+            return new MockResponse('{"reviews":[],"ratings":{"total":0,"average":0}}');
+        }));
+
+        foreach ([new GetSiteReviewCommand($client, new SiteReviewService()), new GetProductReviewCommand($client, new ProductReviewService())] as $command) {
+            $command->setContainer(static::getContainer());
+            $tester = new CommandTester($command);
+            self::assertSame(0, $tester->execute([]), $tester->getDisplay());
+        }
+
+        self::assertNotEmpty($urls);
+        self::assertStringContainsString('/german-review-key/site', $urls[0]);
+        foreach ($urls as $url) {
+            self::assertStringContainsString('/german-review-key/', $url);
+        }
     }
 
     public function testARefusedBatchStaysPending(): void

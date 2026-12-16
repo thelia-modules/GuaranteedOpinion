@@ -27,4 +27,25 @@ final class ReviewText
 
         return \is_scalar($value) ? (string) $value : null;
     }
+
+    /**
+     * The language code of the text (`lang` of the API, e.g. "fr"), lower case; anything that does not look like a
+     * language code means no value.
+     */
+    public static function language(mixed $value): ?string
+    {
+        $language = strtolower(trim((string) self::nullable($value)));
+
+        return 1 === preg_match('/^[a-z]{2,3}([_-][a-z0-9]{2,4})?$/', $language) ? $language : null;
+    }
+
+    /**
+     * A 0/1 flag of the API (`transl`): absent or empty means unknown.
+     */
+    public static function flag(mixed $value): ?bool
+    {
+        $flag = self::nullable($value);
+
+        return null === $flag ? null : '0' !== $flag && 'false' !== strtolower($flag);
+    }
 }
